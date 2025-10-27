@@ -15,7 +15,7 @@ static char **monthLangArray[] = {monthJa,monthEn};
 
 static bool isSubstitudeArray[7] = {false,false,false,false,false,false};//振替休日を各月で持つ
 static bool isSpecialArray[7] = {false,false,false,false,false,false};//国民の祝日を各月で持つ
-static int markupArray[6]={-1,-1,-1,-1,-1,-1};
+static int markupArray[6]={-1,-1,-1,-1,-1,-1};//ユーザー検索指定の日を各月で持つ　
 
 //Zeller  0 => 日曜,6 => 土曜
 int Zeller(int y,int m,int d){
@@ -58,7 +58,7 @@ int MonthDays(int m){
         return 31;
     }
 }
-//
+//その月が、その年の1/1から数えて何日目か
 int GapDays(int y,int m){
     int value = 0;
     if (m == 0){--y; m = 12;}
@@ -73,16 +73,16 @@ struct tm* get_local_time() {     //GBTより
     time(&now);                   // 現在時刻を取得
     return localtime(&now);       // ローカルタイムに変換して返す
 }
-
-bool IsWeekDay(int start_week,int d,int target_num ,int target_week){//day は0~30の範囲
-    if (target_week < start_week){target_num += 1;}
-    return (d + start_week  == 7*(target_num-1) + target_week);
-}//target_week=日曜(0->第一日曜,7->第2日曜).
-
-int WeekDayNumber(int start_week,int target_num ,int target_week){//day は0~30の範囲 target_num(1~5) target_week(0~6)
-    if (target_week < start_week){target_num += 1;}
-    return 7*(target_num-1) + target_week - start_week ;
-}//target_week=日曜(0->第一日曜,7->第2日曜).**1小さい
+//target_week=日曜(0->第一日曜,7->第2日曜).
+bool IsWeekDay(int start_week,int d,int target_num ,int targetWeekDay){//day は0~30の範囲
+    if (targetWeekDay < start_week){target_num += 1;}
+    return (d + start_week  == 7*(target_num-1) + targetWeekDay);
+}
+//target_week=日曜(0->第一日曜,7->第2日曜).**1小さい
+int WeekDayNumber(int start_week,int target_num ,int targetWeekDay){//day は0~30の範囲 target_num(1~5) target_week(0~6)
+    if (targetWeekDay < start_week){target_num += 1;}
+    return 7*(target_num-1) + targetWeekDay - start_week ;
+}
 
 void PrintWeedDayDetail(int y,int m,int d){
     int num,week;
@@ -101,7 +101,7 @@ void PrintWeedDayDetail(int y,int m,int d){
     }
     // 0->日,1->月...6->土とする
     // d = d/7 + d%7である
-    // d/7は第何週を表す d%7は(0~6)の曜日だ
+    // d/7は第何週を表す d%7は(0~6)の曜日
     // 実際には月の始まりに誤差があるためそのズレがあるため、その分を足す
     // また、ズレは0-6なので、第何週は崩れない
     printf("%04d/%02d/%02dは、第%d%s曜日\n",y,m,d+1,num,weekLangArray[0][week]);
@@ -109,7 +109,7 @@ void PrintWeedDayDetail(int y,int m,int d){
 
 void PrintCountDays(int terget_y,int terget_m,int terget_d){
     struct tm*time_info = get_local_time();
-    int toyear = 1900 + time_info->tm_year;
+    int thisyear = 1900 + time_info->tm_year;
     int todays = time_info->tm_yday;// 1/1からの経過日数
     int number_days = 0;
 
@@ -119,15 +119,15 @@ void PrintCountDays(int terget_y,int terget_m,int terget_d){
     }
     number_days += terget_d-1;//その年の何日目かを計算(0~365)
 
-    for (int i=toyear;i<terget_y;i++){//(今年< 目的年)な今年を0年として,目的年まで足す
+    for (int i=thisyear;i<terget_y;i++){//(今年< 目的年)なら今年を0年として,目的年まで足す
         if (IsLeapYear(i)){number_days += 366;}
         else{number_days += 365;}
     }
-    for (int i = terget_y;i<toyear;i++){//(目的年<今年)なら、目的年を0年として今日に365を足してく
+    for (int i = terget_y;i<thisyear;i++){//(目的年<今年)なら、目的年を0年として今日に365を足してく
         if (IsLeapYear(i)){todays += 366;}
         else{todays += 365;}
     }
-    if(number_days>todays && terget_y >= toyear){//今年以降&&今日以降ならば未来
+    if(number_days>todays && terget_y >= thisyear){//今年以降&&今日以降ならば未来
         printf("%04d/%02d/%02dは、%d日後\n",terget_y,terget_m,terget_d,abs(number_days-todays));
         return;
     }
@@ -149,31 +149,45 @@ int FallDay(int y){//ズレが0.00031日ある,3000年で1日進む
     int reap_num = HowManyReapYaer(y,1980);
     return (int) (23.2488 + move - reap_num);
 }
-bool IsHoliday(int m ,int d,int start_week){//dは1小さい数 d+1
-    if (m == 1){
-        if (d+1 == 1 || IsWeekDay(start_week,d,2,1)){return true;}
+//dは0~31,見やすくするためにd+1で表現
+bool IsHoliday(int m ,int d,int start_week){
+    switch(m){
+        case 1:
+        // 1/1, 1月第2月曜日
+            if (d+1 == 1 || IsWeekDay(start_week,d,2,1)) return true;
+            break;
+        case 2:
+        // 2/11, 2/23
+            if (d+1 == 11 || d+1 == 23) return true;
+            break;
+        case 4:
+            if (d+1 == 29) return true;
+            break;
+        case 5:
+            if(d+1 == 3 || d+1 == 4 || d+1 == 5) return true;
+            break;
+        case 7 :
+        //7月第3月曜日
+            if (IsWeekDay(start_week,d,3,1)) return true;
+            break;
+        case 8 :
+            if(d+1 == 11) return true;
+            break;
+        case 9:
+            if (IsWeekDay(start_week,d,3,1)) return true;
+            break;
+        case 10:
+            if (IsWeekDay(start_week,d,2,1)) return true;
+            break;
+        case 11:
+            if (d+1 == 3 || d+1 == 23) return true;
+            break;
+        case 13://応急処置(次の年の1月が13月扱いになることがある)
+            if(d+1 == 1) return true;
+            break;
+        default:
+            return false;
     }
-    else if (m == 2){
-        if (d+1 == 11 || d+1 == 23){return true;} 
-    } 
-    else if (m == 4 && d+1 == 29){ return true;}   
-    else if (m == 5){
-        if(d+1 == 3 || d+1 == 4 || d+1 == 5){return true;}
-    } 
-    else if (m == 7){
-        if (IsWeekDay(start_week,d,3,1)){return true;}
-    }
-    else if (m == 8 && d+1 == 11){return true;}
-    else if (m == 9){
-        if (IsWeekDay(start_week,d,3,1)){return true;}
-    }
-    else if (m == 10){
-        if (IsWeekDay(start_week,d,2,1)){return true;}
-    }
-    else if (m == 11){
-        if (d+1 == 3 || d+1 == 23){return true;}
-    }
-    else if(m == 13 && d+1==1){return true;}//応急処置
     return false;   
 }
 
@@ -244,73 +258,80 @@ void Print_label_en(int y, int m,int startWeek,int row){
     printf("\n");
 }
 void PrintDays(int y,int m ,int d,int week,int width,int gap,int row){//改行以外のプリント処理.
-    int flag = 0;
+    //色配列: 普通,(日・祝日）,土曜,(春分・秋分),ユーザー検索用,今日
+    enum colorFlags {Normal,Bule,Red,Magenta,Yellow,Green};
+    enum colorFlags colorflag = Normal;
+
     if(m >=13){
         y++;
         m-=12;
     }
     //フラグ管理
+    //祝日
     if (IsHoliday(m,d,week)){
-        flag = 2;
-        isSpecialArray[row] = true;
-        if((d+week) % 7 == 0){isSubstitudeArray[row] = true;}
+        colorflag = Red;
+        isSpecialArray[row] = true;//国民の祝日フラグ
+        if((d+week) % 7 == 0){isSubstitudeArray[row] = true;}//振替休日フラグ
     }
     else if(m == 3&&d+1 == SpringDay(y)){//秋分と春分は大まかなのでマゼンタ色で
-        flag = 3;
+        colorflag = Magenta;
         isSpecialArray[row] = true;
         if((d+week) % 7 == 0){isSubstitudeArray[row] = true;}
     }
     else if(m == 9 && d+1 == FallDay(y)){
-        flag = 3;
+        colorflag = Magenta;
         isSpecialArray[row] = true;
         if((d+week) % 7 == 0){isSubstitudeArray[row] = true;}
     }
     else if ((d+week) % 7 == 6){//土曜
-        flag = 1;
+        colorflag = Bule;
     }
     else if ((d+week) % 7 == 0){//日曜
-        flag = 2;
+        colorflag = Red;
     }
     else if(isSubstitudeArray[row]){//振替休日   
-        flag = 2;
+        colorflag = Red;
         isSubstitudeArray[row] = false;
     }    
     else{
+        //国民の祝日かどうか
+        //前日のisSpecialArrayフラグが立ってる場合、次の日が祝日か確認
         if(isSpecialArray[row]){
             if(IsHoliday(m,d+1,week) || (m == 3&&d+2 == SpringDay(y)) ||(m == 9 && d+2 == FallDay(y))){
-                flag = 2;
+                colorflag = Red;
             }
             else{
-                flag = 0;  
+                colorflag = Normal;  
             }
         }
         else{    
-            flag = 0;
+            colorflag = Normal;
         }
         isSpecialArray[row] = false;
     }
     if (d+1 == markupArray[0] && (m == markupArray[1] || markupArray[1] == -1)&& (y == markupArray[2] || markupArray[2] == -1)){
-        flag = 5;
+        colorflag = Green;
     }
     else if(d+1 == markupArray[3] && (m == markupArray[4] || markupArray[4] == -1)&& (y == markupArray[5] || markupArray[5] == -1)){
-        flag = 4;
+        colorflag = Yellow;
     }
     //プリント処理をまとめた
-    switch (flag)
+    switch (colorflag)
     {
-    case 1://青
+    case Bule://青
+        //%2d,day -> %*d,width,day とすることで、文字の幅も制御できる
         printf("\x1b[94m%*d \x1b[39m",width,d+1+gap);
         break;
-    case 2://赤
+    case Red://赤
         printf("\x1b[91m%*d \x1b[39m",width,d+1+gap);
         break;
-    case 3://マゼンタ
+    case Magenta://マゼンタ
         printf("\x1b[95m%*d \x1b[39m",width,d+1+gap);     
         break;
-    case 4://Markup
+    case Yellow://Markup
         printf("\x1b[43m%*d\x1b[49m ",width,d+1+gap); 
         break;
-    case 5://today
+    case Green://today
         printf("\x1b[42m%*d\x1b[49m ",width,d+1+gap); 
         break;  
     default:
@@ -318,77 +339,82 @@ void PrintDays(int y,int m ,int d,int week,int width,int gap,int row){//改行�
         break;
     }    
 }
-
-void PrintCalMain(int y,int m ,int startWeekDay,int row,int lang ,bool Ju){//横幅可変に表示できる(横幅の最大は6)
+//横幅可変に表示できる(横幅の最大は6)
+void PrintCalMain(int y,int m ,int startWeekDay,int row,int lang ,bool isJulian){
     int tmp_m=m,tmp_y=y;
-    int max_day_Month[7] ={0,0,0,0,0,0,0};//-1~6 前の月の日付=0 ,今月 =1.
-    int start_week_Month[7] ={0,0,0,0,0,0,0};//0~6 今月　= 0.
+    int monthdaysArray[7] ={0,0,0,0,0,0,0};//その月の最大,-1~6 前の月の日付=0 ,今月 =1.
+    int startWeekDaysArray[7] ={0,0,0,0,0,0,0};//その月の回使用日,0~6 今月　= 0.
     for(int i=0;i<row+1;i++){
         if (tmp_m+i>=13){
             tmp_m -=12;
             tmp_y++;
         }
-        start_week_Month[i] = Zeller(tmp_y,tmp_m+i,1);   
+        startWeekDaysArray[i] = Zeller(tmp_y,tmp_m+i,1);   
 
-        if (tmp_m+i-1 == 2 && IsLeapYear(tmp_y)){max_day_Month[i] = 29;}//前の月見るために-1
-        else{max_day_Month[i]  = MonthDays(tmp_m+i-1);}
+        if (tmp_m+i-1 == 2 && IsLeapYear(tmp_y)){monthdaysArray[i] = 29;}//前の月見るために-1
+        else{monthdaysArray[i]  = MonthDays(tmp_m+i-1);}
     }
 
     tmp_m=m,tmp_y=y;
-    if (lang==0&&!Ju){//Lang == 0&& !Ju.
+    if (lang==0&&!isJulian){//Lang == 0&& !isJulian.
         Print_label_ja(y,m,startWeekDay,row);
-        for (int l=0;l<6;l++){//row (月は最大でも6行有れば表せるので6)
-            for(int k=0;k<row;k++){//month
+        for (int l=0;l<6;l++){//月の各列 (月は最大でも6行有れば表せるので6)
+            for(int k=0;k<row;k++){//横にいくつ月を表示するか 
                 if (l==0){
-                    for (int i=(start_week_Month[k]-startWeekDay+7)%7;i>0;i--){
-                        if (IsHoliday(m-1+k,max_day_Month[k]-i,(start_week_Month[k]-max_day_Month[k])%7)){
-                            printf("\x1b[91m%2d \x1b[39m",max_day_Month[k]-i+1);
+                    // 先月かつ祝日以外を灰色で表示
+                    // (今月の開始曜日 - 表示する開始曜日) %7 が先月分
+                    for (int i=(startWeekDaysArray[k]-startWeekDay+7)%7;i>0;i--){
+                        if (IsHoliday(m-1+k,monthdaysArray[k]-i,(startWeekDaysArray[k]-monthdaysArray[k])%7)){
+                            printf("\x1b[91m%2d \x1b[39m",monthdaysArray[k]-i+1);
                         }
                         else{
-                            printf("\x1b[30m%2d \x1b[39m",max_day_Month[k]-i+1);
+                            printf("\x1b[30m%2d \x1b[39m",monthdaysArray[k]-i+1);
                         }
                     }
                     for (int i=0;i<8;i++){
-                        if((i+start_week_Month[k])%7 == startWeekDay&& i !=0){
+                        //最初以外で週がが終わるさい、次の月へ
+                        if((i+startWeekDaysArray[k])%7 == startWeekDay && i !=0){
                             printf("  ");
                             break;
                         }
                         else{    
-                            PrintDays(y,m+k,i,start_week_Month[k],2,0,k);
+                            PrintDays(y,m+k,i,startWeekDaysArray[k],2,0,k);
                         }
                     }       
                 }
                 else if(l<4){
-                    //S=0ならば、7*l -week[k] (左端を7kとする、月の開始曜日が0,1,2...6となるとき、左端が-0,-1,-2,..-6となればよい)
-                    //week=0ならば、7*l+S (Sが0,1,2,...6 となると、その分左端が,+0,+1,+2...+6)
+                    //Start=0ならば、週初めの日は7*l -week[k] (左端を7kとする、月の開始曜日が0,1,2...6となるとき、左端が-0,-1,-2,..-6となればよい)
+                    //week=0ならば、週初めの日は7*l+S (Sが0,1,2,...6 となると、その分左端が,+0,+1,+2...+6)
                     //2つ合わせて,7*l-(week-Start+7)%7
-                    int Start_week =7*l - (start_week_Month[k]-startWeekDay+7)%7;
+                    //つまり、7 * 週 - (今月の開始曜日 - 表示する開始曜日) % 7 が週初めの曜日
+                    int startDay =7*l - (startWeekDaysArray[k]-startWeekDay+7)%7;
                     for(int i=0;i<7;i++){    
-                        PrintDays(y,m+k,Start_week+i,start_week_Month[k],2,0,k);
+                        PrintDays(y,m+k,startDay+i,startWeekDaysArray[k],2,0,k);
                     }
                     printf("  ");
                 }
                 else{//4,5行目は、次の月を表示する分岐がある
-                    int Start_week =7*l - (start_week_Month[k]-startWeekDay+7)%7;
-                    if (Start_week<max_day_Month[k+1]){//４行目で月が終わるなら、５行目は空白
+                    int startDay = 7*l - (startWeekDaysArray[k]-startWeekDay+7)%7;
+                    if (startDay<monthdaysArray[k+1]){//４行目で月が終わるなら、５行目は空白
                         int max = 7;//次の月を追加しない場合は動かないようにするため(真下のfor文でbreakしない場合、max=7じゃないと勝手に+7個表示しちゃう)
                         for(int i=0;i<7;i++){    
-                            if (Start_week+i<max_day_Month[k+1]){PrintDays(y,m+k,Start_week+i,start_week_Month[k],2,0,k);}
+                            if (startDay+i<monthdaysArray[k+1]){PrintDays(y,m+k,startDay+i,startWeekDaysArray[k],2,0,k);}
                             else{
                                 max = i;
                                 break;
                             }
                         }
+                        //次の月を表示
                         for(int i=max;i<7;i++){
-                            if (IsHoliday(m+k+1,(Start_week+i)%max_day_Month[k+1],(start_week_Month[k]+max_day_Month[k+1])%7)){
-                                printf("\x1b[91m%2d \x1b[39m",(Start_week+i+1)%max_day_Month[k+1]);
+                            if (IsHoliday(m+k+1,(startDay+i)%monthdaysArray[k+1],(startWeekDaysArray[k]+monthdaysArray[k+1])%7)){
+                                printf("\x1b[91m%2d \x1b[39m",(startDay+i+1)%monthdaysArray[k+1]);
                             }
                             else{
-                                printf("\x1b[30m%2d \x1b[39m",(Start_week+i+1)%max_day_Month[k+1]);
+                                printf("\x1b[30m%2d \x1b[39m",(startDay+i+1)%monthdaysArray[k+1]);
                             }
                         }                
                     }
-                    else{printf("%21s","");}//30,31がない場合は空白を埋める
+                    else{printf("%21s","");}//6行目がない場合は空白を埋める
                     printf("  ");
                 }
             }
@@ -397,8 +423,9 @@ void PrintCalMain(int y,int m ,int startWeekDay,int row,int lang ,bool Ju){//横
     }
     //英語版
     else{
+        //月初めが、1/1から数えて何日目か
         int Gap[8] ={0,0,0,0,0,0,0,0};//前後2か月見てる -1~7
-        if(Ju){
+        if(isJulian){
             for(int i=0;i<row+2;i++){
                 if(tmp_m+i==14){
                     tmp_y++;
@@ -411,54 +438,52 @@ void PrintCalMain(int y,int m ,int startWeekDay,int row,int lang ,bool Ju){//横
         for (int l=0;l<6;l++){//row
             for(int k=0;k<row;k++){//month
                 if (l==0){
-                    for (int i=(start_week_Month[k]-startWeekDay+7)%7;i>0;i--){
-                        if (IsHoliday(m-1+k,max_day_Month[k]-i,(start_week_Month[k]-max_day_Month[k])%7)){
-                            printf("\x1b[91m%3d \x1b[39m",max_day_Month[k]-i+1+Gap[k]);
+                    for (int i=(startWeekDaysArray[k]-startWeekDay+7)%7;i>0;i--){
+                        if (IsHoliday(m-1+k,monthdaysArray[k]-i,(startWeekDaysArray[k]-monthdaysArray[k])%7)){
+                            printf("\x1b[91m%3d \x1b[39m",monthdaysArray[k]-i+1+Gap[k]);
                         }
                         else{
-                            printf("\x1b[30m%3d \x1b[39m",max_day_Month[k]-i+1+Gap[k]);
+                            printf("\x1b[30m%3d \x1b[39m",monthdaysArray[k]-i+1+Gap[k]);
                         }
                     }
                     for (int i=0;i<8;i++){
-                        if((i+start_week_Month[k])%7 == startWeekDay&& i !=0){
+                        if((i+startWeekDaysArray[k])%7 == startWeekDay&& i !=0){
                             printf("  ");
                             break;
                         }
                         else{    
-                            PrintDays(y,m+k,i,start_week_Month[k],3,Gap[k+1],k);}
+                            PrintDays(y,m+k,i,startWeekDaysArray[k],3,Gap[k+1],k);}
                     }       
                 }
                 else if(l<4){
-                    //S=0ならば、7*l -week[k] (左端を7kとする、月の開始曜日が0,1,2...6となるとき、左端が-0,-1,-2,..-6となればよい)
-                    //week=0ならば、7*l+S (Sが0,1,2,...6 となると、その分左端が,+0,+1,+2...+6)
-                    //2つ合わせて,7*l-(week-Start+7)%7
-                    int Start_week =7*l - (start_week_Month[k]-startWeekDay+7)%7;
+                    //7 * 週 - (今月の開始曜日 - 表示する開始曜日) % 7 が週初めの曜日
+                    int startDay =7*l - (startWeekDaysArray[k]-startWeekDay+7)%7;
                     for(int i=0;i<7;i++){    
-                        PrintDays(y,m+k,Start_week+i,start_week_Month[k],3,Gap[k+1],k);
+                        PrintDays(y,m+k,startDay+i,startWeekDaysArray[k],3,Gap[k+1],k);
                     }
                     printf("  ");
                 }
                 else {
-                    int Start_week =7*l - (start_week_Month[k]-startWeekDay+7)%7;
-                    if (Start_week<max_day_Month[k+1]){
+                    int startDay =7*l - (startWeekDaysArray[k]-startWeekDay+7)%7;
+                    if (startDay<monthdaysArray[k+1]){
                         int max=7;//次の月を追加ない場合は動かないようにするため
                         for(int i=0;i<7;i++){    
-                            if (Start_week+i<max_day_Month[k+1]){PrintDays(y,m+k,Start_week+i,start_week_Month[k],3,Gap[k+1],k);}
+                            if (startDay+i<monthdaysArray[k+1]){PrintDays(y,m+k,startDay+i,startWeekDaysArray[k],3,Gap[k+1],k);}
                             else{
                                 max = i;
                                 break;
                             }
                         }
                         for(int i=max;i<7;i++){
-                            if (IsHoliday(m+k+1,(Start_week+i)%max_day_Month[k+1],(start_week_Month[k]+max_day_Month[k+1])%7)){
-                                printf("\x1b[91m%3d \x1b[39m",(Start_week+i+1)%max_day_Month[k+1]+Gap[k+2]);
+                            if (IsHoliday(m+k+1,(startDay+i)%monthdaysArray[k+1],(startWeekDaysArray[k]+monthdaysArray[k+1])%7)){
+                                printf("\x1b[91m%3d \x1b[39m",(startDay+i+1)%monthdaysArray[k+1]+Gap[k+2]);
                             }
                             else{
-                                printf("\x1b[30m%3d \x1b[39m",(Start_week+i+1)%max_day_Month[k+1]+Gap[k+2]);
+                                printf("\x1b[30m%3d \x1b[39m",(startDay+i+1)%monthdaysArray[k+1]+Gap[k+2]);
                             }
                         }                
                     }
-                    else{printf("%28s","");}//30,31がない場合は空白を埋める
+                    else{printf("%28s","");}//6行目がない場合は空白を埋める
                     printf("  ");
                 }
             }
@@ -466,27 +491,28 @@ void PrintCalMain(int y,int m ,int startWeekDay,int row,int lang ,bool Ju){//横
         }    
     }
 }
-
-void PreparePrintCal(int y,int m,int count,int startWeekDay,int lang,int row,bool isJulian){//Print_calに渡す変数を作る
-    struct tm*tm_info = get_local_time();
+//Print_calに渡す変数を作る
+void PreparePrintCal(int y,int m,int printMonth,int startWeekDay,int lang,int row,bool isJulian){
+    struct tm* tm_info = get_local_time();
     int thisyear = 1900 + tm_info->tm_year;
     int thismonth = 1 + tm_info->tm_mon;
     int today = tm_info->tm_mday;
     markupArray[2] = thisyear,markupArray[1] = thismonth,markupArray[0] = today;
     int month;
     if (m == 0){
-        count = 12;
+        printMonth = 12;
         month = 1;
     }
     else{month = m;}
     
-    for (int i=0;i<count;i+=row){
+    for (int i=0;i<printMonth;i+=row){
         if(month+i >=13){
             y++;
             month-=12;
         }
-        if(i+row<=count){PrintCalMain(y,month+i,startWeekDay,row,lang,isJulian);}
-        else{PrintCalMain(y,month+i,startWeekDay,count-i,lang,isJulian);}
+        //1列づつ表示
+        if(i+row<=printMonth){PrintCalMain(y,month+i,startWeekDay,row,lang,isJulian);}
+        else{PrintCalMain(y,month+i,startWeekDay,printMonth-i,lang,isJulian);}
     }
 }
 
@@ -542,10 +568,10 @@ void ShowHelp(){
 void ShowVersion(){
     printf(
         "\n"
-        "Version 2.7.3\n"
-        "Last Update 2025/01/29\n"
-        "アプデ内容・横幅を0~6で設定可能にした\n"
-        "コード見やすくした\n"
+        "Version 2.7.4\n"
+        "Last Update 2025/10/27\n"
+        "アプデ内容・コードの保守性を高めた\n"
+        "コメントをいっぱい書いた\n"
         "\n"
     );
 }
@@ -555,9 +581,9 @@ int main(int argc, char *argv[]){
     int startMonth = -1; 
     int startWeekDay = 0;//1=>月曜,(0,7)=>日曜とした
     int printLang = 0;
-    int printCount = 1;
+    int printMonthCount = 1;
     int printRow = 1;
-    int* inputArray[6] = {&startYear,&startMonth,&printCount,&startWeekDay,&printLang,&printRow};
+    int* inputArray[6] = {&startYear,&startMonth,&printMonthCount,&startWeekDay,&printLang,&printRow};
     bool isJulian = false;
     char *endptr;
     struct tm*tm_info = get_local_time();
@@ -628,7 +654,7 @@ int main(int argc, char *argv[]){
         }
         else if(strcmp(argv[i],"-cont") == 0){
             if (argv[i+1] != NULL){
-                printCount = atoi(argv[i+1]);
+                printMonthCount = atoi(argv[i+1]);
                 i++;
             }
         }
@@ -647,7 +673,7 @@ int main(int argc, char *argv[]){
             return 0;
         }
         else if(strcmp(argv[i],"-debug") == 0){
-            printf("year=%d,month=%d,count=%d,week=%s,\n",startYear,startMonth,printCount,weekLangArray[printLang][startWeekDay]);
+            printf("year=%d,month=%d,count=%d,week=%s,\n",startYear,startMonth,printMonthCount,weekLangArray[printLang][startWeekDay]);
             puts("入力詳細");
             for (int k=0;k<argc;k++){
                 printf("%d:%s\n",k,argv[k]);
@@ -681,8 +707,8 @@ int main(int argc, char *argv[]){
             return 0;
         }
     }
-    if(0<=startYear && 0<=startMonth && startMonth <=12 && printCount < 31 && 0<printRow && printRow <7){
-        PreparePrintCal(startYear,startMonth,printCount,abs(startWeekDay)%7,printLang,printRow,isJulian);
+    if(0<=startYear && 0<=startMonth && startMonth <=12 && printMonthCount < 31 && 0<printRow && printRow <7){
+        PreparePrintCal(startYear,startMonth,printMonthCount,abs(startWeekDay)%7,printLang,printRow,isJulian);
     }
     else{
         puts("無効な入力です(範囲外の入力)");
